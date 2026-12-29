@@ -1,11 +1,11 @@
 // Regression tests for the security review: hostile repository content and pull-request code in CI.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { writeFileSync, symlinkSync, mkdirSync, existsSync, readFileSync, mkdtempSync } from 'node:fs'
+import { writeFileSync, symlinkSync, mkdirSync, existsSync, readFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync, execFileSync } from 'node:child_process'
-import { runShell, safeEnv } from '../src/lib/exec.mjs'
+import { runShell, safeEnv, bwrapArgs } from '../src/lib/exec.mjs'
 import { cleanLine, cleanBlock } from '../src/lib/sanitize.mjs'
 import { scanText, redactText, checkSecrets, parseAllowlist, emailAllowed } from '../src/checks/secrets.mjs'
 import { lintFile } from '../src/checks/footguns.mjs'
@@ -549,4 +549,24 @@ test('P2-8: a truncated summary closes its code fence before the note', () => {
   const before = md.slice(0, note)
   const fences = before.split('\n').filter((l) => /^`{3,}/.test(l))
   assert.equal(fences.length % 2, 0)
+})
+
+test('sandbox network: the resolver file behind /etc/resolv.conf comes back only when the network is on', () => {
+  const link = '/run/systemd/resolve/stub-resolv.conf'
+  const on = bwrapArgs('/tmp/x', { path: '', network: true, resolver: link })
+  const at = on.findIndex((a, i) => a === '--ro-bind' && on[i + 1] === link && on[i + 2] === link)
+  assert.ok(at > on.lastIndexOf('/run'), 'bound read-only, after /run is emptied')
+  assert.ok(!bwrapArgs('/tmp/x', { path: '', network: false, resolver: link }).includes(link))
+  assert.ok(!bwrapArgs('/tmp/x', { path: '', network: true, resolver: '/etc/resolv.conf' }).includes('/etc/resolv.conf'))
+  assert.ok(!bwrapArgs('/tmp/x', { path: '', network: true, resolver: null }).includes(link))
+})
+
+test('sandbox network: only the resolver file of /run is visible, and it is readable', { skip: !bwrapAvailable() && 'bubblewrap not usable here' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'skill-ci-dns-'))
+  try {
+    const r = await runShell('find /run -type f -o -type s | wc -l; if [ -L /etc/resolv.conf ]; then cat /etc/resolv.conf >/dev/null && echo readable; else echo readable; fi', { cwd: dir, network: true, sandbox: true, timeoutMs: 15000 })
+    assert.equal(r.sandboxed, true)
+    assert.match(r.output, /^[01]\n/)
+    assert.match(r.output, /readable/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })

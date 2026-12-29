@@ -7,7 +7,7 @@
 //   - a time limit, then a kill of the process group, the session, anything carrying the run marker and
 //     anything whose working folder is inside the clone (defence in depth; a determined process can escape it).
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, readdirSync, readFileSync, readlinkSync, existsSync } from 'node:fs'
+import { mkdtempSync, rmSync, readdirSync, readFileSync, readlinkSync, existsSync, realpathSync } from 'node:fs'
 import { tmpdir, homedir } from 'node:os'
 import { join, dirname, resolve, sep } from 'node:path'
 import { randomBytes } from 'node:crypto'
@@ -36,13 +36,23 @@ export function safeEnv(parent = process.env, home = tmpdir(), extra = {}) {
 
 const BWRAP_HOME = '/tmp/skill-ci-home'
 
-/** bubblewrap arguments for a sandbox around `dir`. Folders on PATH under /home come back read-only (tool installs). */
-export function bwrapArgs(dir, { path = process.env.PATH ?? '', network = false } = {}) {
+/** The real file behind /etc/resolv.conf, or null when there is none. */
+export function resolverFile(file = '/etc/resolv.conf') {
+  try { return realpathSync(file) } catch { return null }
+}
+
+/**
+ * bubblewrap arguments for a sandbox around `dir`. Folders on PATH under /home come back read-only (tool installs).
+ * On many Linux systems /etc/resolv.conf links into /run, which the sandbox empties. With the network on, that one
+ * file comes back read-only, or no name could be looked up; nothing else in /run does.
+ */
+export function bwrapArgs(dir, { path = process.env.PATH ?? '', network = false, resolver = network ? resolverFile() : null } = {}) {
   const args = ['--unshare-all', ...(network ? ['--share-net'] : []), '--die-with-parent', '--new-session',
     '--ro-bind', '/', '/', '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/home', '--tmpfs', '/tmp', '--tmpfs', '/run', '--tmpfs', '/root']
   const back = new Set([dirname(dirname(process.execPath))])
   for (const p of path.split(':')) if (p.startsWith('/home/') || p.startsWith('/root/')) back.add(p)
   for (const p of back) if ((p.startsWith('/home/') || p.startsWith('/root/')) && existsSync(p)) args.push('--ro-bind', p, p)
+  if (network && resolver?.startsWith('/run/')) args.push('--ro-bind', resolver, resolver)
   args.push('--dir', BWRAP_HOME, '--bind', dir, dir, '--chdir', dir)
   return args
 }

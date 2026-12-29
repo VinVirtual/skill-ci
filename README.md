@@ -148,14 +148,14 @@ Outputs: `result` (`pass`, `warn`, `fail`), `errors`, `warnings`, `tests-run`, `
 - **Pattern matching, not analysis.** The secrets and script checks match patterns line by line. They miss secrets split across lines or encoded, and they flag test files that hold fake secrets on purpose. Use the allowlist for those.
 - **Fake keys that look real are still reported.** Values containing `EXAMPLE`, `dummy` or `placeholder` and stand-in URL passwords (`secret`, `password`) are skipped; anything else is not guessed at.
 - The YAML reader covers what frontmatter and the config use (maps, lists, flow collections, quoted, plain and block scalars). Anchors, aliases, tags and multiple documents are refused with a clear error rather than guessed.
-- The fresh-clone test runs the repository's own code (see [Security](#security)). Only run it on code you trust. Inside bubblewrap there is no network unless `sandbox.network: true`, so installs that download packages fail without it.
+- The fresh-clone test runs the repository's own code (see [Security](#security)). Only run it on code you trust. Inside bubblewrap there is no network unless `sandbox.network: true`, so installs that download packages fail without it. With it on, the sandbox also gets back the one file that says where to look up names (`/etc/resolv.conf` often links into `/run`, which is otherwise empty).
 - Media budget counts committed files only; Git LFS pointers count as their small pointer size.
 - Tested on Linux (Node 22 and 24). It needs `bash` and `git`; macOS should work, Windows has not been tested.
 
 ## Development
 
 ```bash
-./skill-ci test      # 170 tests with node --test: the YAML reader, config validation, globs, every check on
+./skill-ci test      # 172 tests with node --test: the YAML reader, config validation, globs, every check on
                      # strings and on throwaway git repos built from the fixtures, fresh clones, the demo,
                      # Markdown/HTML/annotation/badge output, the command line end to end, and security
                      # regressions (event trust, fail-closed inputs, environment allow-list, bubblewrap when
